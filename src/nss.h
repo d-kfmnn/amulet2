@@ -16,6 +16,13 @@
 
     @param file output file
 */
+/**
+    Builds the specification polynomial.
+
+    @return Polynomial*, owned by the caller
+*/
+Polynomial * build_spec_poly();
+
 void print_spec_poly(FILE * file);
 /**
     Prints the circuit poly to the file(without indices)

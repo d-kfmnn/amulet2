@@ -7,14 +7,17 @@
 */
 /*------------------------------------------------------------------------*/
 #include "pac.h"
+
+#include "lean.h"
 /*------------------------------------------------------------------------*/
-static int poly_idx;
+int poly_idx;
 /*------------------------------------------------------------------------*/
 // ERROR CODES:
 static int err_rule       = 81; // error in proof rule
 /*------------------------------------------------------------------------*/
 
 void print_circuit_poly(FILE * file) {
+  if (lean_output) return;  // emitted by lean_print_prelude instead
   fputs("1 ", file);
   mpz_out_str(file, 10, mod_coeff);
   fputs(";\n", file);
@@ -34,6 +37,7 @@ void print_circuit_poly(FILE * file) {
 
 void print_pac_del_rule(FILE * file, const Polynomial *p1) {
   assert(p1);
+  if (lean_output) { lean_forget(p1->get_idx()); return; }
 
   fprintf(file, "%i d;\n", p1->get_idx());
 }
@@ -41,6 +45,8 @@ void print_pac_del_rule(FILE * file, const Polynomial *p1) {
 /*------------------------------------------------------------------------*/
 
 void print_pac_mod_rule(FILE * file, const Polynomial *p1, Polynomial *p) {
+  if (lean_output) { lean_mod_rule(file, p1, p); return; }
+
   assert(p1 && !p1->is_constant_zero_poly());
   assert(p  && !p->is_constant_zero_poly());
 
@@ -58,6 +64,8 @@ void print_pac_mod_rule(FILE * file, const Polynomial *p1, Polynomial *p) {
 
 void print_pac_add_rule(
     FILE * file, const Polynomial *p1, const Polynomial *p2, Polynomial *p) {
+  if (lean_output) { lean_add_rule(file, p1, p2, p); return; }
+
   assert(p1 && !p1->is_constant_zero_poly());
   assert(p2 && !p2->is_constant_zero_poly());
   assert(p  && !p->is_constant_zero_poly());
@@ -72,6 +80,8 @@ void print_pac_add_rule(
 
 void print_pac_vector_add_rule(
   FILE * file, std::vector<int> indices, Polynomial * p){
+
+  if (lean_output) { lean_vector_add_rule(file, indices, p); return; }
 
   fprintf(file, "%u %% ", poly_idx);
 
@@ -92,6 +102,8 @@ void print_pac_vector_add_rule(
 void print_pac_combi_rule(
     FILE * file, const Polynomial *p1, const Polynomial *p2,
     const Polynomial *p3, const Polynomial *p4, Polynomial *p) {
+  if (lean_output) { lean_combi_rule(file, p1, p2, p3, p4, p); return; }
+
   assert(p1 && !p1->is_constant_zero_poly());
   assert(p2 && !p2->is_constant_zero_poly());
   assert(p3 && !p3->is_constant_zero_poly());
@@ -119,6 +131,8 @@ void print_pac_combi_rule(
 void print_pac_vector_combi_rule(
   FILE * file, std::vector<int> indices,
   std::vector<const Polynomial*> co_factors, Polynomial * p){
+
+  if (lean_output) { lean_vector_combi_rule(file, indices, co_factors, p); return; }
 
   if (co_factors.size() != indices.size()) die(err_rule, "combination rule receives invalid arguments;");
 
@@ -149,6 +163,8 @@ void print_pac_vector_combi_rule(
 
 void print_pac_mul_rule(
     FILE * file, const Polynomial *p1, const Polynomial *p2, Polynomial *p) {
+  if (lean_output) { lean_mul_rule(file, p1, p2, p); return; }
+
   assert(p1 && !p1->is_constant_zero_poly());
   assert(p2 && !p2->is_constant_zero_poly());
   assert(p  && !p->is_constant_zero_poly());

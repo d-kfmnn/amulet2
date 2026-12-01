@@ -7,6 +7,8 @@
 */
 /*------------------------------------------------------------------------*/
 #include "polynomial_solver.h"
+
+#include "lean.h"
 /*------------------------------------------------------------------------*/
 // Global variable
 bool gen_witness = 1;
@@ -84,6 +86,7 @@ bool verify(const char * inp_f, const char * out_f1,
   if (certify) {
     print_circuit_poly(f1);
     print_spec_poly(f3);
+    if (lean_output) lean_print_prelude(f2);
   }
 
   init_slices();
@@ -158,6 +161,8 @@ bool verify(const char * inp_f, const char * out_f1,
   delete(rem);
 
   if (proof == 3) print_cofactors_poly_nss(f2);
+
+  if (certify && lean_output && res) lean_print_footer(f2);
 
   reduction_time = process_time();
   if (certify) {

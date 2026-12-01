@@ -53,9 +53,21 @@ void init_aig_parsing();
 /*------------------------------------------------------------------------*/
 
 /**
-    Resets the 'aiger* miter' and 'aiger* rewritten'
+    Resets the 'aiger* miter' and 'aiger* rewritten'.
+    Tolerates that either of them has already been released, which happens
+    when the rewritten AIG has been handed over to the verification phase.
 */
 void reset_aig_substitution();
+
+/**
+    Releases the parsed input AIG and makes the 'aiger* rewritten' the model
+    that the verification phase works on.
+    'rewritten' is set to zero afterwards, so that reset_aig_substitution()
+    does not release it a second time.
+
+    @see reparse_rewritten()
+*/
+void adopt_rewritten_as_model();
 
 /**
     Resets the 'aiger* model', which is local to aig.cpp

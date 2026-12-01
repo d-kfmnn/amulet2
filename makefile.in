@@ -2,6 +2,10 @@ CC=@CC@
 CFLAGS=@CFLAGS@
 DEP=@DEP@
 
+CADICAL_INC=@CADICAL_INC@
+CADICAL_LIB=@CADICAL_LIB@
+INCLUDE=$(CADICAL_INC)
+
 BUILD_PATH=build/
 SRC_PATH=src/
 SRC      :=  $(wildcard src/*.cpp) \
@@ -17,7 +21,7 @@ $(BUILD_PATH)%.o: $(SRC_PATH)%.cpp
 	$(CC) $(CFLAGS) $(INCLUDE) -c $< -o $@
 
 amulet: $(OBJECTS) aiger
-	$(CC) $(CFLAGS)  -o  $@ $(OBJECTS) includes/aiger.o -lgmp
+	$(CC) $(CFLAGS)  -o  $@ $(OBJECTS) includes/aiger.o $(CADICAL_LIB) -lgmp
 
 clean:
 	rm -f amulet makefile includes/aiger.o \

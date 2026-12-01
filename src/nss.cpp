@@ -9,10 +9,12 @@
 #include <map>
 
 #include "nss.h"
+
+#include "lean.h"
 /*------------------------------------------------------------------------*/
 static Polynomial * mod_factor;
 /*------------------------------------------------------------------------*/
-void print_spec_poly(FILE * file) {
+Polynomial * build_spec_poly() {
   mpz_t coeff;
   mpz_init(coeff);
 
@@ -47,7 +49,13 @@ void print_spec_poly(FILE * file) {
   }
   mpz_clear(coeff);
 
-  Polynomial * p = build_poly();
+  return build_poly();
+}
+
+/*------------------------------------------------------------------------*/
+
+void print_spec_poly(FILE * file) {
+  Polynomial * p = build_spec_poly();
   p->print(file);
   delete(p);
 }
@@ -55,6 +63,32 @@ void print_spec_poly(FILE * file) {
 /*------------------------------------------------------------------------*/
 
 void print_cofactors_poly_nss(FILE * file) {
+  if (lean_output) {
+    std::vector<int> indices;
+    std::vector<const Polynomial*> co_factors;
+
+    for (unsigned i = num_gates-1; i >= NN; i--) {
+      Polynomial * p = gates[i]->get_cofactor();
+      if (p && !p->is_constant_zero_poly()) {
+        indices.push_back(2+i-NN);
+        co_factors.push_back(p);
+      }
+    }
+    if (mod_factor && !mod_factor->is_constant_zero_poly()) {
+      indices.push_back(1);
+      co_factors.push_back(mod_factor);
+    }
+
+    Polynomial * spec = build_spec_poly();
+    lean_nss_rule(file, indices, co_factors, spec);
+    delete(spec);
+    if (mod_factor && !mod_factor->is_constant_zero_poly()) {
+      delete(mod_factor);
+      mod_factor = 0;
+    }
+    return;
+  }
+
   bool first = 1;
   fprintf(file, "%i %% ", M+1);
   for (unsigned i = num_gates-1; i >= NN ; i--) {

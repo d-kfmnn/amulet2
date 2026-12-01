@@ -238,6 +238,62 @@ bool build_miter();
 bool build_adder_miter();
 
 /**
+    Consumer of the CNF encoding of the miter.
+    Implemented once for writing DIMACS to a file(see miter_to_file) and once
+    for feeding the clauses to the built-in SAT solver(see sat.cpp).
+*/
+class CnfSink {
+ public:
+  virtual ~CnfSink() {}
+
+  /**
+      Announces the size of the encoding, before any clause is added.
+
+      @param vars number of variables
+      @param clauses number of clauses
+  */
+  virtual void header(int vars, int clauses) = 0;
+
+  /**
+      Adds a single clause.
+
+      @param lits array of literals, without the terminating zero
+      @param n length of lits
+  */
+  virtual void clause(const int * lits, int n) = 0;
+};
+
+/**
+    Translates the miter aig to CNF and hands the header and every clause to
+    'sink'. This is the only place where the CNF encoding of the miter is
+    defined; both miter_to_file() and the built-in SAT solver go through it,
+    so the solver sees exactly the clauses that '-substitute' writes out.
+
+    @param sink receives the header and all clauses
+
+    @return True if all checks succeeded
+*/
+bool encode_miter_cnf(CnfSink & sink);
+
+// / CnfSink that writes the encoding as DIMACS to a file
+class FileCnfSink : public CnfSink {
+ public:
+  explicit FileCnfSink(FILE * f) : file(f) {}
+
+  void header(int vars, int clauses) {
+    fprintf(file, "p cnf %i %i\n", vars, clauses);
+  }
+
+  void clause(const int * lits, int n) {
+    for (int i = 0; i < n; i++) fprintf(file, "%d ", lits[i]);
+    fputs("0\n", file);
+  }
+
+ private:
+  FILE * file;
+};
+
+/**
     Translate the miter aig to CNF and prints it to the file
 
     @param file Output file
@@ -263,6 +319,15 @@ bool trivial_miter_to_file(FILE * file);
     The gates of the ripple carry adder have been already added in add_btor_adder.
 */
 void generate_rewritten_aig();
+
+/**
+    Whether the rewritten AIG keeps AND node v of the original one, that is,
+    whether v lies outside the replaced final stage adder or is one of its
+    inputs or its carry in. Only such nodes are aligned (see compose.cpp).
+
+    @param v variable of an AND node of the original AIG
+*/
+bool kept_by_rewriting(unsigned v);
 
 
 

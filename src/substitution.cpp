@@ -645,14 +645,16 @@ bool build_adder_miter() {
   return 1;
 }
 
+/*--------------------------------------------------------------------------*/
+
 /*----------------------------------------------------------------------------*/
-bool miter_to_file(FILE * file) {
-  if (!file) return 0;
+bool encode_miter_cnf(CnfSink & sink) {
   if (miter->num_outputs > 1) die(err_miter, "miter has more than one output");
 
   msg("transform aiger miter to cnf miter");
   int *map, m, n;
   unsigned *refs, i, lit;
+  int cls[3];
 
   aiger_reencode(miter);
 
@@ -693,30 +695,45 @@ bool miter_to_file(FILE * file) {
     if (refs[lit+1]) n += 1;
   }
 
-  fprintf(file, "p cnf %i %i\n", m, n);
+  sink.header(m, n);
   if (verbose >= 2) msg("p cnf %i %i", m, n);
 
-  if (refs[0] || refs[1]) fprintf(file, "%d 0\n", map[1]);
+  if (refs[0] || refs[1]) {
+    cls[0] = map[1];
+    sink.clause(cls, 1);
+  }
 
   for (i = 0; i < miter->num_ands; i++) {
     lit = miter->ands[i].lhs;
     if (refs[lit]) {
-      fprintf(file, "%d %d 0\n",
-      map[aiger_not(lit)], map[miter->ands[i].rhs1]);
-      fprintf(file, "%d %d 0\n",
-      map[aiger_not(lit)], map[miter->ands[i].rhs0]);
+      cls[0] = map[aiger_not(lit)];
+      cls[1] = map[miter->ands[i].rhs1];
+      sink.clause(cls, 2);
+      cls[0] = map[aiger_not(lit)];
+      cls[1] = map[miter->ands[i].rhs0];
+      sink.clause(cls, 2);
     }
     if (refs[lit+1]) {
-      fprintf(file, "%d %d %d 0\n", map[lit],
-      map[aiger_not(miter->ands[i].rhs1)],
-      map[aiger_not(miter->ands[i].rhs0)]);
+      cls[0] = map[lit];
+      cls[1] = map[aiger_not(miter->ands[i].rhs1)];
+      cls[2] = map[aiger_not(miter->ands[i].rhs0)];
+      sink.clause(cls, 3);
     }
   }
 
-  fprintf(file, "%d 0\n", map[miter->outputs[0].lit]);
+  cls[0] = map[miter->outputs[0].lit];
+  sink.clause(cls, 1);
   free(refs);
   free(map);
   return 1;
+}
+
+/*------------------------------------------------------------------------*/
+
+bool miter_to_file(FILE * file) {
+  if (!file) return 0;
+  FileCnfSink sink(file);
+  return encode_miter_cnf(sink);
 }
 
 /*------------------------------------------------------------------------*/
@@ -727,6 +744,13 @@ bool trivial_miter_to_file(FILE * file) {
   fprintf(file, "1 0\n");
   fprintf(file, "-1 0\n");
   return 1;
+}
+
+/*------------------------------------------------------------------------*/
+
+bool kept_by_rewriting(unsigned v) {
+  Gate * n = gates[v - 1];
+  return !n->get_fsa() || n->get_fsa_inp() || n == carry_in;
 }
 
 /*------------------------------------------------------------------------*/
@@ -744,7 +768,7 @@ void generate_rewritten_aig() {
 
   for (unsigned i = NN; i < M-1; i++) {
     Gate * n = gates[i];
-    if (n->get_fsa() && !n->get_fsa_inp() && n != carry_in) continue;
+    if (!kept_by_rewriting(i + 1)) continue;
     aiger_and * and1 = is_model_and(n->get_var_num());
 
     if (static_cast<int>(aiger_strip(and1->rhs0)) ==

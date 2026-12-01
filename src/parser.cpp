@@ -361,3 +361,12 @@ void parse_aig(const char * input_name) {
 
   init_aiger_with_checks();
 }
+
+/*------------------------------------------------------------------------*/
+
+void reparse_rewritten() {
+  msg("reading rewritten aig");
+  adopt_rewritten_as_model();
+
+  init_aiger_with_checks();
+}

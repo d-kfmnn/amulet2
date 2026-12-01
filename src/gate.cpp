@@ -516,8 +516,11 @@ void init_gate_constraints() {
 
 void delete_gates() {
   if (const0_gate) { if (verbose >= 4) msg("deleting constant-0 gate %s", const0_gate->get_var_name()); delete(const0_gate); const0_gate = 0; }
+  if (!gates) return;
   for (unsigned i = 0; i < num_gates; i++) {
     delete(gates[i]);
   }
   delete[] gates;
+  gates = 0;
+  num_gates = 0;
 }

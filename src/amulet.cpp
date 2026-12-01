@@ -6,7 +6,7 @@
   Copyright(C) 2020, 2021 Daniela Kaufmann, Johannes Kepler University Linz
 */
 /*------------------------------------------------------------------------*/
-#define VERSION "2.2"
+#define VERSION "2.3"
 /*------------------------------------------------------------------------*/
 // / Manual of AMulet2, will be printed with command line '-h'
 static const char * USAGE =
@@ -27,6 +27,10 @@ static const char * USAGE =
 "      -v<1,2,3,4>       different levels of verbosity(see below) \n"
 "      -signed           option for non-negative integer multipliers \n"
 "\n"
+"    Combining '-substitute' with '-verify' or '-certify' runs the whole \n"
+"    flow in one call, using the built-in SAT solver for the equivalence \n"
+"    check. No output files are needed for the substitution then. \n"
+"\n"
 "\n"
 "<mode> = -verify:\n"
 "    <output files> =  no output files are required \n"
@@ -36,6 +40,14 @@ static const char * USAGE =
 "       -v<1,2,3,4>           different levels of verbosity(default -v1) \n"
 "       -signed               option for non-negative integer multipliers \n"
 "       -no-counter-examples  do not generate and write counter examples\n"
+"       -substitute           apply adder substitution first and discharge\n"
+"                             the equivalence with the built-in SAT solver,\n"
+"                             instead of running '-substitute' and '-verify'\n"
+"                             as two separate calls\n"
+"       -composed             decide the substitution by the equivalence\n"
+"                             check of the whole circuit, as with\n"
+"                             '-certify -lean-reflect', instead of by the\n"
+"                             adder miter(needs '-substitute')\n"
 "     \n"
 "     \n"
 "<mode> = -certify:\n"
@@ -49,14 +61,29 @@ static const char * USAGE =
 "       -v<1,2,3,4>      different levels of verbosity(default -v1) \n"
 "       -signed          option for non-negative integer multipliers \n"
 "       -no-counter-examples  do not generate and write counter examples\n"
+"       -substitute      apply adder substitution first, see '-verify'.\n"
+"                        With '-lean-reflect' the certificate also carries\n"
+"                        CaDiCaL's LRAT refutation of the two circuits\n"
+"                        differing, so the result is a theorem about the\n"
+"                        circuit that was read and not the rewritten one\n"
 "\n"
 "       -p1          expanded proof \n"
 "       -p2          middle condensed proof(some linear combinations occur, default)\n"
-"       -p3          condensed proof(one single linear combination)\n";
+"       -p3          condensed proof(one single linear combination)\n"
+"\n"
+"       -lean        write a Lean 4 proof to <out.proof> instead of\n"
+"                    a PAC certificate(see lean/ for the support library)\n"
+"       -lean-steps  emit one theorem per proof rule instead of one\n"
+"                    have-chain(implies -lean)\n"
+"       -lean-char   discharge the modulus via reduce_mod_char instead of\n"
+"                    two_pow_eq_zero(implies -lean)\n"
+"       -lean-reflect  emit the certificate as data for the reflective\n"
+"                    checker instead of as proof terms(implies -lean)\n";
 /*------------------------------------------------------------------------*/
 #include "parser.h"
 #include "substitution_engine.h"
 #include "polynomial_solver.h"
+#include "lean.h"
 /*------------------------------------------------------------------------*/
 // / Name of the input file
 static const char * input_name = 0;
@@ -76,6 +103,10 @@ static const char * output_name3 = 0;
 
 // / Selected mode, '-substitute' = 1, '-verify' = 2, '-certify' = 3
 static int mode;
+
+// / True when '-substitute' is combined with '-verify' or '-certify', that is
+// / when adder substitution runs ahead of the verification in the same process
+static bool do_substitution;
 /*------------------------------------------------------------------------*/
 // ERROR CODES:
 
@@ -114,6 +145,10 @@ int main(int argc, char ** argv) {
   msg("Aiger multiplier examination tool");
   msg("Copyright(C) 2020, 2021, Daniela Kaufmann, Johannes Kepler University Linz");
 
+  // the mode is only resolved after the whole command line has been seen, so
+  // that '-substitute' and '-verify' can be given in either order
+  bool f_sub = 0, f_ver = 0, f_cert = 0;
+
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "-h") ||
     !strcmp(argv[i], "--help")) {
@@ -126,26 +161,14 @@ int main(int argc, char ** argv) {
     } else if (!strcmp(argv[i], "-v3")) { verbose = 3;
     } else if (!strcmp(argv[i], "-v4")) { verbose = 4;
     } else if (!strcmp(argv[i], "-substitute")) {
-      if (!mode) {
-        msg("selected mode: adder substitution");
-        mode = 1;
-      } else {
-        die(err_mode_sel, "mode has alreday been selected(try '-h')");
-      }
+      if (f_sub) die(err_mode_sel, "'-substitute' given twice(try '-h')");
+      f_sub = 1;
     } else if (!strcmp(argv[i], "-verify")) {
-      if (!mode) {
-        msg("selected mode: verification");
-        mode = 2;
-      } else {
-        die(err_mode_sel, "mode has alreday been selected(try '-h')");
-      }
+      if (f_ver) die(err_mode_sel, "'-verify' given twice(try '-h')");
+      f_ver = 1;
     } else if (!strcmp(argv[i], "-certify")) {
-      if (!mode) {
-        msg("selected mode: verification + certificates");
-        mode = 3;
-      } else {
-        die(err_mode_sel, "mode has alreday been selected(try '-h')");
-      }
+      if (f_cert) die(err_mode_sel, "'-certify' given twice(try '-h')");
+      f_cert = 1;
     } else if (!strcmp(argv[i], "-p1")) {
       if (proof) die(err_proof_form, "too many proof formats selected(try '-h')");
       proof = 1;
@@ -155,6 +178,16 @@ int main(int argc, char ** argv) {
     } else if (!strcmp(argv[i], "-p3")) {
       if (proof) die(err_proof_form, "too many proof formats selected(try '-h')");
       proof = 3;
+    } else if (!strcmp(argv[i], "-lean")) {
+      lean_output = 1;
+    } else if (!strcmp(argv[i], "-lean-steps")) {
+      lean_output = 1; lean_steps = 1;
+    } else if (!strcmp(argv[i], "-lean-char")) {
+      lean_output = 1; lean_char = 1;
+    } else if (!strcmp(argv[i], "-lean-reflect")) {
+      lean_output = 1; lean_reflect = 1;
+    } else if (!strcmp(argv[i], "-composed")) {
+      composed_check = 1;
     } else if (!strcmp(argv[i], "-signed")) {
       signed_mult = 1;
     } else if (!strcmp(argv[i], "-no-counter-examples")) {
@@ -170,6 +203,30 @@ int main(int argc, char ** argv) {
     }
   }
 
+  // resolve the mode: '-substitute' selects the substitution mode on its own,
+  // and turns into an option of the verification when combined with it
+  if (f_ver && f_cert)
+    die(err_mode_sel, "both '-verify' and '-certify' selected(try '-h')");
+
+  if (f_ver) {
+    mode = 2;
+    do_substitution = f_sub;
+    msg("selected mode: verification");
+  } else if (f_cert) {
+    mode = 3;
+    do_substitution = f_sub;
+    msg("selected mode: verification + certificates");
+  } else if (f_sub) {
+    mode = 1;
+    msg("selected mode: adder substitution");
+  }
+  if (do_substitution) msg("applying adder substitution before verifying");
+  if (composed_check && !do_substitution) {
+    msg("option -composed is only possible with -verify -substitute or");
+    msg("-certify -substitute and will be ignored");
+    composed_check = 0;
+  }
+
   if (!mode) die(err_mode_sel, "select mode(try -h for more information)");
   if (!input_name)  die(err_no_file, "no input file given(try '-h')");
   if (mode == 1) {
@@ -182,6 +239,7 @@ int main(int argc, char ** argv) {
       msg("and will be ignored");
     }
     proof = 0;
+    lean_output = lean_steps = lean_char = lean_reflect = 0;
   } else if (mode == 2) {
     if (output_name1) die(err_wrong_arg, "too many arguments(try '-h')");
     if (proof) {
@@ -189,8 +247,10 @@ int main(int argc, char ** argv) {
       msg("and will be ignored");
     }
     proof = 0;
+    lean_output = lean_steps = lean_char = lean_reflect = 0;
   } else if (mode == 3) {
     if (!output_name3) die(err_wrong_arg, "too few arguments(try '-h')");
+    if (lean_output) msg("emitting a Lean 4 proof");
     if (!proof) proof = 2;
     if (proof == 3) msg("proof condensed level: high");
     else if (proof == 2) msg("proof condensed level: medium");
@@ -202,14 +262,31 @@ int main(int argc, char ** argv) {
   init_nonces();
 
   parse_aig(input_name);
+  lean_capture_input_file(input_name);
   // exit code: 0 = CORRECT MULTIPLIER (or -substitute finished),
   //            1 = INCORRECT MULTIPLIER, >= 10 = error (see die())
   int exit_code = 0;
+  bool substituted = 0;
   if (mode == 1) {
     init_gate_substitution();
     // both outcomes (rewritten aig or trivial miter) write valid output
     substitution(output_name1, output_name2);
   } else {
+    if (do_substitution) {
+      init_gate_substitution();
+
+      // the Lean certificate names the circuit that was read, and after the
+      // substitution the model is the rewritten one
+      lean_capture_original_aig();
+
+      substituted = substitute_and_check();
+
+      // the gate structure of the substitution phase is built for the input
+      // AIG and has to be released before the rewritten AIG is set up
+      delete_gates();
+      if (substituted) reparse_rewritten();
+      reset_aig_substitution();
+    }
     init_gates_verify();
     bool correct =
       verify(input_name, output_name1, output_name2, output_name3, mode == 3);
@@ -220,7 +297,7 @@ int main(int argc, char ** argv) {
   reset_all();
 
   reset_time = process_time();
-  print_statistics(mode);
+  print_statistics(mode, do_substitution);
 
   return exit_code;
 }

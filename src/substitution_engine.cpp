@@ -13,6 +13,8 @@
 static int err_write_file  = 51; // error write to file
 static int err_write_aig   = 52; // error write aig
 /*------------------------------------------------------------------------*/
+int composed_check = 0;
+/*------------------------------------------------------------------------*/
 void init_gate_substitution() {
   allocate_gates();
   mark_aig_outputs();
@@ -76,4 +78,82 @@ bool substitution(const char * out_f1, const char * out_f2) {
   reset_aig_substitution();
 
   return res;
+}
+/*------------------------------------------------------------------------*/
+// / The rewritten AIG is read back as the model to verify, so it has to be
+// / well formed.  A final stage adder that is identified only in part can leave
+// / an output referring to a removed gate (e.g. on a reprocessed copy of the
+// / 64-bit AOKI multiplier 'bp-ar-bc'), which the composed check does not
+// / notice and the gate allocation of the verification fails on.
+static bool rewritten_aig_well_formed() {
+  const char * err = aiger_check(rewritten);
+  if (!err) return 1;
+  msg("rewritten aig is malformed: %s", err);
+  msg("discarding the substitution - verifying the original aig");
+  reset_aig_substitution();
+  substitution_time = process_time();
+  return 0;
+}
+/*------------------------------------------------------------------------*/
+
+bool substitute_and_check() {
+  init_aig_substitution();
+
+  if (!identify_final_stage_adder() || !build_adder_miter()) {
+    msg("no final stage adder to substitute - verifying the original aig");
+    reset_aig_substitution();
+    substitution_time = process_time();
+    return 0;
+  }
+
+  // The reflective Lean backend certifies the substitution, and what has to be
+  // certified is that the *whole circuit* is unchanged, not only that the two
+  // adders agree -- that is what composes with an algebraic certificate written
+  // for the rewritten AIG.  The composed check says so outright, and because it
+  // shares the partial product network between the two circuits rather than
+  // encoding it twice, it is cheaper than the adder miter as well.  So on that
+  // path it replaces the miter as the decision too.  '-composed' selects the
+  // same check without a refutation, to measure solving apart from tracing.
+  bool trace = lean_output && lean_reflect;
+  if (trace || composed_check) {
+    generate_rewritten_aig();
+    if (!rewritten_aig_well_formed()) return 0;
+    compute_alignment();
+
+    int csat = solve_composed(trace);
+    if (csat != SAT_UNSATISFIABLE) {
+      if (csat == SAT_SATISFIABLE)
+        msg("SUBSTITUTION CHANGES THE CIRCUIT");
+      else
+        msg("SAT SOLVER COULD NOT DECIDE THE COMPOSED EQUIVALENCE CHECK");
+      msg("discarding the substitution - verifying the original aig");
+      reset_aig_substitution();
+      substitution_time = process_time();
+      return 0;
+    }
+
+    msg("the rewritten circuit is equivalent to the original one");
+    substitution_time = process_time();
+    return 1;
+  }
+
+  int sat = solve_miter();
+
+  if (sat != SAT_UNSATISFIABLE) {
+    if (sat == SAT_SATISFIABLE)
+      msg("SUBSTITUTED ADDER IS NOT EQUIVALENT");
+    else
+      msg("SAT SOLVER COULD NOT DECIDE THE SUBSTITUTION MITER");
+    msg("discarding the substitution - verifying the original aig");
+    reset_aig_substitution();
+    substitution_time = process_time();
+    return 0;
+  }
+
+  msg("substituted adder is equivalent to the original one");
+  generate_rewritten_aig();
+  if (!rewritten_aig_well_formed()) return 0;
+
+  substitution_time = process_time();
+  return 1;
 }

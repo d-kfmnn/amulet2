@@ -90,6 +90,8 @@ void die(int error_code, const char *fmt, ...) {
 
 double init_time, slicing_elim_time, reduction_time, reset_time;
 double substitution_time;
+double sat_time;
+int64_t sat_conflicts;
 
 /*------------------------------------------------------------------------*/
 
@@ -111,12 +113,23 @@ double process_time() {
 
 /*------------------------------------------------------------------------*/
 
-void print_statistics(int modus) {
+void print_statistics(int modus, bool substituted) {
   msg("");
   msg("maximum resident set size:     %22.2f MB",
     maximum_resident_set_size() / static_cast<double>((1<<20)));
-  msg("used time for initializing:    %22.2f seconds",
+  if (substituted) {
+    // the substitution phase runs first, so it is measured from the start and
+    // the initialization of the verification phase starts where it ends
+    msg("used time for substituion:     %22.2f seconds",
+      substitution_time);
+    msg("used time in the sat solver:   %22.2f seconds(%lld conflicts)",
+      sat_time, static_cast<long long>(sat_conflicts));
+    msg("used time for initializing:    %22.2f seconds",
+      init_time - substitution_time);
+  } else {
+    msg("used time for initializing:    %22.2f seconds",
       init_time);
+  }
   if (modus == 1) {
     msg("used time for substituion:     %22.2f seconds",
       substitution_time - init_time);

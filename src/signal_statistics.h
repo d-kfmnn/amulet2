@@ -11,6 +11,7 @@
 /*------------------------------------------------------------------------*/
 #include <stdarg.h>
 #include <signal.h>
+#include <stdint.h>
 #include <sys/time.h>
 #include <sys/resource.h>
 
@@ -74,6 +75,8 @@ extern double slicing_elim_time;  // /< measure time used to eliminate & slice
 extern double reduction_time;     // /< measure time used to reduce
 extern double reset_time;         // /< measure resetting time
 extern double substitution_time;  // /< measure time used in substitution
+extern double sat_time;           // /< measure time used in the SAT solver
+extern int64_t sat_conflicts;     // /< conflicts of the last SAT solver call
 
 /**
     Determines max used memory
@@ -90,7 +93,10 @@ double process_time();
     selected modus
 
     @param modus integer
+    @param substituted true when adder substitution ran ahead of the
+           verification, that is for '-substitute -verify' and
+           '-substitute -certify'
 */
-void print_statistics(int modus);
+void print_statistics(int modus, bool substituted = 0);
 
 #endif  // AMULET2_SRC_SIGNAL_STATISTICS_H_

@@ -26,8 +26,15 @@ void init_aig_substitution() {
 }
 /*------------------------------------------------------------------------*/
 void reset_aig_substitution() {
-  aiger_reset(rewritten);
-  aiger_reset(miter);
+  if (rewritten) { aiger_reset(rewritten); rewritten = 0; }
+  if (miter)     { aiger_reset(miter);     miter = 0; }
+}
+/*------------------------------------------------------------------------*/
+void adopt_rewritten_as_model() {
+  assert(rewritten);
+  if (model) aiger_reset(model);
+  model = rewritten;
+  rewritten = 0;
 }
 /*------------------------------------------------------------------------*/
 void init_aig_parsing() {
@@ -35,7 +42,7 @@ void init_aig_parsing() {
 }
 /*------------------------------------------------------------------------*/
 void reset_aig_parsing() {
-  aiger_reset(model);
+  if (model) { aiger_reset(model); model = 0; }
 }
 /*------------------------------------------------------------------------*/
 const char * aiger_open_and_read_to_model(const char * input_name) {
